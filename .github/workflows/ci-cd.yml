@@ -104,7 +104,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build local image for verification
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           load: true
@@ -138,7 +138,7 @@ jobs:
 
       - name: Push image to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: true
