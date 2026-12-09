@@ -9,35 +9,55 @@ const ai = new GoogleGenAI({ apiKey: apiKey || "" });
 // Utility to pause execution
 const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
 
-// Robust retry wrapper for Gemini Generation
-async function generateWithRetry(model: string, contents: any[], config?: any, retries = 3) {
-  for (let attempt = 0; attempt < retries; attempt++) {
-    try {
-      const payload: any = {
-        model: model,
-        contents: contents
-      };
-      if (config) payload.config = config;
+const FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"];
 
-      return await ai.models.generateContent(payload);
-    } catch (error: any) {
-      const isOverload = error.status === 503 || error.message?.includes("503") || error.message?.includes("demand");
-      const isRateLimit = error.status === 429 || error.message?.includes("429") || error.message?.includes("quota") || error.message?.includes("Too Many Requests");
+// Robust retry + model-fallback wrapper for Gemini Generation
+async function generateWithRetry(model: string, contents: any[], config?: any, retriesPerModel = 2) {
+  const modelsToTry = Array.from(new Set([model, ...FALLBACK_MODELS]));
+  let lastError: any = null;
 
-      if (isOverload || isRateLimit) {
-        console.warn(`[Attempt ${attempt + 1}] Gemini API Limit Hit (429/503). Retrying in ${3000 * (attempt + 1)}ms...`);
-        if (attempt === retries - 1) {
-          throw new Error(isRateLimit 
-            ? "Gemini API rate limit exceeded (15 requests/min). Please wait a few seconds and try again." 
-            : "Gemini is currently experiencing extreme demand. Please wait a few minutes and try again.");
+  for (const currentModel of modelsToTry) {
+    for (let attempt = 0; attempt < retriesPerModel; attempt++) {
+      try {
+        const payload: any = {
+          model: currentModel,
+          contents: contents
+        };
+        if (config) payload.config = config;
+
+        return await ai.models.generateContent(payload);
+      } catch (error: any) {
+        lastError = error;
+        const msg = error?.message || "";
+        const isOverload = error?.status === 503 || msg.includes("503") || msg.includes("demand") || msg.includes("UNAVAILABLE");
+        const isRateLimit = error?.status === 429 || msg.includes("429") || msg.includes("quota") || msg.includes("Too Many Requests");
+        const isModelUnavailable = error?.status === 404 || msg.includes("404") || msg.includes("no longer available");
+
+        if (isModelUnavailable) {
+          console.warn(`[${currentModel}] Model unavailable (404), trying next fallback model...`);
+          break;
         }
-        await delay(3000 * (attempt + 1)); // Exponential backoff: 3s, 6s, 9s
-      } else {
-        throw error; // Throw standard 400/404s immediately
+
+        if (isOverload || isRateLimit) {
+          console.warn(`[${currentModel} Attempt ${attempt + 1}] Gemini API Limit/Demand (${error?.status || 'busy'}).`);
+          if (attempt < retriesPerModel - 1) {
+            await delay(1500 * (attempt + 1));
+            continue;
+          }
+          console.warn(`[${currentModel}] Exhausted retries, falling back to next model if available...`);
+          break;
+        }
+
+        throw error; // Throw non-transient errors (e.g. 400 invalid argument) immediately
       }
     }
   }
-  throw new Error("Failed to generate content after retries.");
+
+  const lastMsg = lastError?.message || "";
+  const isRateLimit = lastError?.status === 429 || lastMsg.includes("429") || lastMsg.includes("quota") || lastMsg.includes("Too Many Requests");
+  throw new Error(isRateLimit
+    ? "Gemini API rate limit exceeded. Please wait a few seconds and try again."
+    : "Gemini is currently experiencing extreme demand across fallback models. Please wait a moment and try again.");
 }
 
 // ...

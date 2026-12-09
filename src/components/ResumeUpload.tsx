@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { Upload, FileText, Loader2, CheckCircle2, AlertCircle, Sparkles, ArrowRight, FileType } from 'lucide-react';
 import { analyzeResume } from '../services/geminiService';
-import { db, collection, addDoc, Timestamp, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, collection, addDoc, Timestamp } from '../firebase';
 import { User, Resume, AnalysisResult } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 import GrammarInput from './GrammarInput';
@@ -92,7 +92,6 @@ export default function ResumeUpload({ user, onAnalysisComplete }: ResumeUploadP
         }
       }
 
-      setStatus('Saving resume metadata...');
       const resumeData = {
         userId: user.uid,
         fileName: file.name,
@@ -101,15 +100,18 @@ export default function ResumeUpload({ user, onAnalysisComplete }: ResumeUploadP
         content: resumeContentString
       };
 
-      let resumeRef;
-      try {
-        resumeRef = await addDoc(collection(db, 'resumes') as any, resumeData);
-      } catch (e) {
-        handleFirestoreError(e, OperationType.CREATE, 'resumes');
-        throw new Error('Could not save resume down to database.');
+      let resumeId = `local-resume-${Date.now()}`;
+      if (auth?.currentUser) {
+        setStatus('Saving resume metadata...');
+        try {
+          const resumeRef = await addDoc(collection(db, 'resumes') as any, resumeData);
+          resumeId = resumeRef.id;
+        } catch (e) {
+          console.warn('Could not persist resume to database; continuing locally.', e);
+        }
       }
 
-      const resume: Resume = { id: resumeRef.id, ...resumeData };
+      const resume: Resume = { id: resumeId, ...resumeData };
 
       setStatus(isPdf
         ? `Vision Engine Analyzing PDF (${tier === 'premium' ? 'Premium Deep Scan' : 'Free Structural Scan'})...`
@@ -119,8 +121,8 @@ export default function ResumeUpload({ user, onAnalysisComplete }: ResumeUploadP
 
       setStatus('Finalizing impressive results...');
       const finalAnalysis: AnalysisResult = {
-        id: '',
-        resumeId: resumeRef.id,
+        id: `local-analysis-${Date.now()}`,
+        resumeId,
         userId: user.uid,
         jobDescription,
         tier: tier,
@@ -141,15 +143,14 @@ export default function ResumeUpload({ user, onAnalysisComplete }: ResumeUploadP
         createdAt: Timestamp.now()
       };
 
-      let analysisRef;
-      try {
-        analysisRef = await addDoc(collection(db, 'analysisResults') as any, finalAnalysis);
-      } catch (e) {
-        handleFirestoreError(e, OperationType.CREATE, 'analysisResults');
-        throw new Error('Could not save analysis down to database.');
+      if (auth?.currentUser) {
+        try {
+          const analysisRef = await addDoc(collection(db, 'analysisResults') as any, finalAnalysis);
+          finalAnalysis.id = analysisRef.id;
+        } catch (e) {
+          console.warn('Could not persist analysis to database; continuing locally.', e);
+        }
       }
-
-      finalAnalysis.id = analysisRef.id;
 
       onAnalysisComplete(resume, finalAnalysis);
     } catch (err: any) {

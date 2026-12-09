@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: resumeai-config
+  namespace: resumeai
+data:
+  NODE_ENV: "production"
+  PORT: "3000"
+  RATE_LIMIT_MAX: "120"
+  VITE_USE_MOCK_FIREBASE: "true"

@@ -5,10 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "node ./node_modules/tsx/dist/cli.mjs server.ts",
+    "start": "node ./node_modules/tsx/dist/cli.mjs server.ts",
     "build": "node ./node_modules/vite/bin/vite.js build",
     "preview": "node ./node_modules/vite/bin/vite.js preview",
     "clean": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\"",
-    "lint": "node ./node_modules/typescript/bin/tsc --noEmit"
+    "lint": "node ./node_modules/typescript/bin/tsc --noEmit",
+    "test": "node --import ./node_modules/tsx/dist/loader.mjs --test tests/server.test.ts",
+    "ci": "npm run lint && npm test && npm run build"
   },
   "dependencies": {
     "@google/genai": "^1.48.0",
